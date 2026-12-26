@@ -1,0 +1,52 @@
+name: Publish the site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # If GitHub changes its profile page, the last good activity.js stays and the site is still published
+      - name: Refresh the GitHub activity
+        run: python3 update.py || echo "::warning::activity.js was not refreshed"
+
+      # GitHub turns off daily runs after 60 days without a commit, so save the file once a month
+      - name: Save the activity once a month
+        if: github.event_name == 'schedule'
+        run: |
+          if [ "$(date +%d)" = 01 ] && ! git diff --quiet activity.js; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Refresh GitHub activity' activity.js
+            git push
+          fi
+
+      - name: Collect the site files
+        run: mkdir _site && cp -r *.html *.js *.css img logos certs cv _site/
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: pages
+        uses: actions/deploy-pages@v5
